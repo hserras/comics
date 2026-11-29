@@ -48,7 +48,7 @@ class FakeService:
         entries = [
             UnpackEntry("Pack/Ant-Man 001 (2015).cbr", "moved" if apply else "move", "Ant-Man #001 (2015)",
                         Path("Ant-Man/Ant-Man #001 (2015).cbr")),
-            UnpackEntry("Pack/Capa especial.cbr", "no_match"),
+            UnpackEntry("Pack/Capa especial.cbr", "error", error="ficheiro corrompido dentro do zip (CRC inválido)"),
         ]
         return [UnpackItem("k", "2015.01.14 Marvel NOW", Path("x.zip"), entries)]
 
@@ -117,7 +117,9 @@ class WebAppTests(unittest.TestCase):
 
         self.assertEqual(client.post("/unpack").status_code, 302)
         self.assertTrue(self.service.unpack_applied)
-        self.assertIn("1 comic(s) extraído(s)", client.get("/unpack").data.decode())
+        page = client.get("/unpack").data.decode()
+        self.assertIn("1 comic(s) extraído(s)", page)
+        self.assertIn("Erro ao extrair Capa especial.cbr: ficheiro corrompido", page)
 
     def test_enqueue_checked_packs_only_queues_what_is_missing(self):
         client = self.make()

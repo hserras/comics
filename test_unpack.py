@@ -100,6 +100,22 @@ class UnpackTests(unittest.TestCase):
         self.assertEqual(len(folders), 1)
         self.assertEqual(len(list((self.base / folders[0]).iterdir())), 2)
 
+    def test_corrupt_comic_is_reported_and_leaves_no_partial_file(self):
+        corrupt = b"x" * 100
+        with zipfile.ZipFile(self.archive, "w") as zf:
+            zf.writestr(f"{PACK}/{COMICS[0]}", corrupt)
+        data = bytearray(self.archive.read_bytes())
+        data[data.index(corrupt) + 10] ^= 0xFF  # estraga um byte dos dados; o CRC deixa de bater
+        self.archive.write_bytes(bytes(data))
+
+        items = unpack_packs(self.history, self.base, apply=True)
+        entry = items[0].entries[0]
+        self.assertEqual(entry.result, "error")
+        self.assertIn("corrompido", entry.error)
+        self.assertFalse(items[0].finished)
+        self.assertEqual(list(self.base.rglob("Ant-Man*")), [])
+        self.assertEqual(len(self.history.zip_rows()), 1)
+
     def test_zip_without_comics_is_ignored(self):
         with zipfile.ZipFile(self.archive, "w") as zf:
             zf.writestr("page1.jpg", b"x")

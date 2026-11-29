@@ -5,6 +5,7 @@ Descompacta os packs que foram descarregados como um único .zip com vários com
 A série, o número e o ano vêm do nome de cada ficheiro dentro do zip, por exemplo
 "Ant-Man 001 (2015) (Digital) (Zone-Empire).cbr". O que não se reconhece fica no zip.
 """
+import contextlib
 import re
 import shutil
 import zipfile
@@ -29,6 +30,7 @@ class UnpackEntry:
     title: str = ""
     target: Path | None = None
     info: zipfile.ZipInfo | None = None
+    error: str = ""
 
 
 @dataclass
@@ -117,8 +119,13 @@ def unpack_packs(history: History, base_dir: Path, apply: bool) -> list[UnpackIt
                 entry.target = resolve_dir(base_dir, entry.target.parent.name) / entry.target.name
                 try:
                     _extract(zf, entry)
-                except (OSError, zipfile.BadZipFile):
+                except zipfile.BadZipFile:
                     entry.result = "error"
+                    entry.error = "ficheiro corrompido dentro do zip (CRC inválido)"
+                    continue
+                except OSError as exc:
+                    entry.result = "error"
+                    entry.error = str(exc)
                     continue
                 entry.result = "moved"
         if item.finished:
@@ -129,6 +136,7 @@ def unpack_packs(history: History, base_dir: Path, apply: bool) -> list[UnpackIt
 def _extract(zf: zipfile.ZipFile, entry: UnpackEntry) -> None:
     target = entry.target
     assert target is not None and entry.info is not None
+    created = not target.parent.exists()
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(f".{target.name}.part")
     try:
@@ -139,6 +147,12 @@ def _extract(zf: zipfile.ZipFile, entry: UnpackEntry) -> None:
         if target.exists():
             raise OSError("o destino passou a existir")
         partial.replace(target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        if created:
+            with contextlib.suppress(OSError):
+                target.parent.rmdir()  # não deixa uma pasta de série vazia
+        raise
     finally:
         partial.unlink(missing_ok=True)
 

@@ -266,6 +266,10 @@ def create_app(
         items = service.unpack_packs(apply=True)
         moved = sum(1 for item in items for e in item.entries if e.result == "moved")
         left = sum(1 for item in items for e in item.entries if e.result in ("no_match", "duplicate", "error"))
+        errors = [
+            f"{PurePosixPath(e.name).name}: {e.error}"
+            for item in items for e in item.entries if e.result == "error"
+        ]
         if not items:
             flash("Não há packs em .zip por descompactar.", "warn")
         elif moved:
@@ -273,6 +277,8 @@ def create_app(
             flash(f"{moved} comic(s) extraído(s) e arrumado(s).{note}", "ok" if not left else "warn")
         else:
             flash("Nenhum comic foi extraído.", "warn")
+        for message in errors[:5]:
+            flash(f"Erro ao extrair {message}", "bad")
         return redirect(url_for("unpack_page"))
 
     @app.route("/manual")
