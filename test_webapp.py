@@ -23,7 +23,7 @@ class FakeService:
     def __init__(self):
         self.loaded = []
         self.statuses = {}
-
+        self.completed = set()
     def list_packs(self, page):
         return [{"title": "Pack A", "url": PACK_URL, "meta": "3 edições"}]
 
@@ -33,6 +33,9 @@ class FakeService:
 
     def issue_statuses(self, pack_title, issues):
         return self.statuses
+
+    def completed_packs(self, titles):
+        return {t for t in titles if t in self.completed}
 
     def check_library_ready(self):
         return True, ""
@@ -56,6 +59,12 @@ class WebAppTests(unittest.TestCase):
         self.assertIn(b"Pack A", client.get("/").data)
         self.assertIn(b"Series #1", client.get("/pack", query_string={"url": PACK_URL, "title": "Pack A"}).data)
         self.assertEqual(client.get("/queue").status_code, 200)
+
+    def test_index_marks_only_completed_packs(self):
+        client = self.make()
+        self.assertNotIn("✓", client.get("/").data.decode())
+        self.service.completed = {"Pack A"}
+        self.assertIn("✓", client.get("/").data.decode())
 
     def test_pack_url_must_be_getcomics(self):
         client = self.make()

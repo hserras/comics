@@ -121,14 +121,16 @@ def create_app(
     @app.route("/")
     def index():
         page = max(1, request.args.get("page", 1, type=int))
-        packs, error = [], None
+        packs, error, completed = [], None, set()
         try:
             packs = service.list_packs(page)
             if not packs:
                 error = f"A página {page} não tem artigos ou não existe."
+            else:
+                completed = service.completed_packs([p["title"] for p in packs])
         except Exception as exc:
             error = f"Erro ao carregar a página {page}: {exc}"
-        return render_template("packs.html", packs=packs, page=page, error=error)
+        return render_template("packs.html", packs=packs, page=page, error=error, completed=completed)
 
     def pack_rows(url: str, title: str):
         issues = load_pack(url, title)

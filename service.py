@@ -70,9 +70,14 @@ class ComicService:
 
     def issue_statuses(self, pack_title: str, issues: list[dict]) -> dict[str, str]:
         """Estado de cada edição; adota primeiro os ficheiros que já existem na biblioteca."""
+        self.history.remember_pack(pack_title, (issue["article_url"] for issue in issues))
         statuses = self.history.statuses(issue["article_url"] for issue in issues)
         adopt_existing_files(self.history, self.base_dir, issues, statuses, pack_title)
         return statuses
+
+    def completed_packs(self, pack_titles: Iterable[str]) -> set[str]:
+        """Packs já abertos cujas edições estão todas descarregadas."""
+        return self.history.completed_packs(pack_titles)
 
     @staticmethod
     def select_issues(

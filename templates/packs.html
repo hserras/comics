@@ -10,7 +10,7 @@
   <tbody>
   {% for p in packs %}
     <tr>
-      <td><a href="{{ url_for('pack', url=p.url, title=p.title) }}">{{ p.title }}</a></td>
+      <td>{% if p.title in completed %}<span class="ok" title="Todas as edições descarregadas">✓</span> {% endif %}<a href="{{ url_for('pack', url=p.url, title=p.title) }}">{{ p.title }}</a></td>
       <td class="dim">{{ p.meta or '-' }}</td>
     </tr>
   {% endfor %}

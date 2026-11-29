@@ -34,6 +34,15 @@ CREATE TABLE IF NOT EXISTS issues (
 )
 """
 
+# Edições de cada pack, guardadas quando o pack é aberto (a lista só existe no site)
+PACK_SCHEMA = """
+CREATE TABLE IF NOT EXISTS pack_issues (
+    pack_title TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    PRIMARY KEY (pack_title, key)
+)
+"""
+
 
 def issue_key(article_url: str) -> str:
     parsed = urlparse(article_url)
@@ -54,6 +63,7 @@ class History:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.execute(SCHEMA)
+            conn.execute(PACK_SCHEMA)
 
     @contextlib.contextmanager
     def _connect(self):
@@ -100,6 +110,41 @@ class History:
                 if row:
                     result[url] = self._effective_status(row)
         return result
+
+    def remember_pack(self, pack_title: str, article_urls: Iterable[str]) -> None:
+        """Guarda quais são as edições do pack, para saber depois se está completo."""
+        keys = {issue_key(url) for url in article_urls}
+        if not keys:
+            return
+        with self._connect() as conn:
+            known = {
+                row["key"]
+                for row in conn.execute("SELECT key FROM pack_issues WHERE pack_title = ?", (pack_title,))
+            }
+            if known == keys:
+                return
+            conn.execute("DELETE FROM pack_issues WHERE pack_title = ?", (pack_title,))
+            conn.executemany(
+                "INSERT INTO pack_issues (pack_title, key) VALUES (?, ?)",
+                [(pack_title, key) for key in keys],
+            )
+
+    def completed_packs(self, pack_titles: Iterable[str]) -> set[str]:
+        """Packs conhecidos cujas edições estão todas descarregadas (e presentes no disco)."""
+        completed: set[str] = set()
+        with self._connect() as conn:
+            for title in pack_titles:
+                rows = conn.execute(
+                    """
+                    SELECT i.status, i.rel_path
+                    FROM pack_issues p LEFT JOIN issues i ON i.key = p.key
+                    WHERE p.pack_title = ?
+                    """,
+                    (title,),
+                ).fetchall()
+                if rows and all(r["status"] is not None and self._effective_status(r) == STATUS_DOWNLOADED for r in rows):
+                    completed.add(title)
+        return completed
 
     def record(
         self,
