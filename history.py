@@ -206,6 +206,14 @@ class History:
             ).fetchone()
         return row["key"] if row else None
 
+    def manual_rows(self) -> list[sqlite3.Row]:
+        """Edições à espera de download manual."""
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT key, article_url, title, pack_title FROM issues WHERE status = ?",
+                (STATUS_MANUAL,),
+            ).fetchall()
+
     def downloaded_rows(self) -> list[sqlite3.Row]:
         with self._connect() as conn:
             return conn.execute(

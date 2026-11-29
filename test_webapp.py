@@ -6,6 +6,7 @@ from bs4 import BeautifulSoup
 
 import webapp
 from jobs import DownloadQueue
+from library import ManualImport
 from service import ComicService, DownloadEvent, DownloadResult
 from webapp import create_app
 
@@ -24,6 +25,7 @@ class FakeService:
         self.loaded = []
         self.statuses = {}
         self.pack_state = None
+        self.manual_applied = False
     def list_packs(self, page):
         return [{"title": "Pack A", "url": PACK_URL, "meta": "3 edições"}]
 
@@ -36,6 +38,15 @@ class FakeService:
 
     def pack_states(self, titles):
         return {t: self.pack_state for t in titles if self.pack_state}
+
+    inbox_dir = Path("/library/_Entrada")
+
+    def manual_import(self, apply=False):
+        self.manual_applied = self.manual_applied or apply
+        return [
+            ManualImport(Path("a/Hulk 002.cbz"), "moved" if apply else "move", "Hulk #2", Path("Hulk/Hulk #002.cbz")),
+            ManualImport(Path("a/outro.cbz"), "no_match"),
+        ]
 
     def check_library_ready(self):
         return True, ""
@@ -71,6 +82,19 @@ class WebAppTests(unittest.TestCase):
         page = client.get("/").data.decode()
         self.assertIn("Faltam edições", page)
         self.assertNotIn("✓", page)
+
+    def test_manual_import_page_previews_then_imports_on_post(self):
+        client = self.make()
+        page = client.get("/manual").data.decode()
+        self.assertIn("_Entrada", page)
+        self.assertIn("Hulk/Hulk #002.cbz", page)
+        self.assertIn("sem correspondência", page)
+        self.assertFalse(self.service.manual_applied)
+
+        response = client.post("/manual")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.service.manual_applied)
+        self.assertIn("1 ficheiro(s) importado(s)", client.get("/manual").data.decode())
 
     def test_pack_url_must_be_getcomics(self):
         client = self.make()

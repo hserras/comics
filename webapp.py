@@ -43,6 +43,31 @@ STATUS_LABELS = {
     RUNNING: ("⬇ a descarregar", "info"),
 }
 
+# resultado da importação manual -> (texto, classe CSS)
+MANUAL_RESULTS = {
+    "move": ("vai para", "ok"),
+    "moved": ("importado para", "ok"),
+    "no_match": ("sem correspondência com uma edição manual", "warn"),
+    "ambiguous": ("ambíguo, pode ser", "warn"),
+    "duplicate": ("há mais de um ficheiro para esta edição", "warn"),
+    "conflict": ("já existe um ficheiro no destino", "bad"),
+}
+
+
+def _manual_row(item) -> dict:
+    text, css = MANUAL_RESULTS[item.result]
+    if item.target is not None:
+        detail = f"{item.target.parent.name}/{item.target.name}"
+    else:
+        detail = item.title
+    return {
+        "name": item.file.name,
+        "text": text,
+        "css": css,
+        "detail": detail,
+        "movable": item.result == "move",
+    }
+
 
 def _is_getcomics_url(url: str) -> bool:
     parsed = urlparse(url)
@@ -210,6 +235,25 @@ def create_app(
             else:
                 flash(f"{added} edição(ões) adicionada(s){note}. O download começa já.", "ok")
         return redirect(url_for("pack", url=url, title=title))
+
+    @app.route("/manual")
+    def manual():
+        rows = [_manual_row(item) for item in service.manual_import(apply=False)]
+        return render_template("manual.html", rows=rows, inbox=service.inbox_dir.name)
+
+    @app.post("/manual")
+    def manual_apply():
+        items = service.manual_import(apply=True)
+        moved = sum(1 for item in items if item.result == "moved")
+        left = len(items) - moved
+        if not items:
+            flash("Não há ficheiros na pasta de entrada.", "warn")
+        elif moved:
+            note = f" {left} ficheiro(s) ficaram por importar." if left else ""
+            flash(f"{moved} ficheiro(s) importado(s).{note}", "ok" if not left else "warn")
+        else:
+            flash("Nenhum ficheiro foi importado.", "warn")
+        return redirect(url_for("manual"))
 
     @app.route("/queue")
     def queue_page():

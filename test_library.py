@@ -119,6 +119,78 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(occupied.read_bytes(), b"other")
         self.assertTrue(old_file.exists())
 
+    def test_manual_import_matches_by_name_and_moves_only_unambiguous_files(self):
+        from history import STATUS_MANUAL
+        from library import INBOX_DIR_NAME, import_manual
+
+        manual = [
+            self._issue("asm-12", "Amazing Spider-Man #12 (2025)"),
+            self._issue("asm-13", "Amazing Spider-Man #13 (2025)"),
+            self._issue("xm-1", "X-Men #1 (2024)"),
+            self._issue("xm-1-v", "X-Men #1 (2025)"),
+            self._issue("hulk-2", "Hulk #2"),
+            self._issue("hulk-2-1", "Hulk #2.1"),
+        ]
+        for item in manual:
+            self.history.record(item["article_url"], item["title"], STATUS_MANUAL, pack_title="Pack")
+
+        inbox = self.library / INBOX_DIR_NAME
+        inbox.mkdir()
+        names = {
+            "The Amazing Spider-Man 012 (2025) (Digital) (Grupo).cbz": "moved",
+            "Amazing Spider-Man 014 (2025).cbz": "no_match",
+            "Amazing Spider-Man 013 (2024).cbz": "no_match",
+            "X-Men 001.cbz": "ambiguous",
+            "Hulk 002.1 (2020).cbr": "moved",
+            "notes.txt": None,
+        }
+        for name in names:
+            (inbox / name).write_bytes(b"x")
+
+        dry = {i.file.name: i.result for i in import_manual(self.history, self.base, inbox, apply=False)}
+        self.assertEqual(dry["The Amazing Spider-Man 012 (2025) (Digital) (Grupo).cbz"], "move")
+        self.assertNotIn("notes.txt", dry)
+        self.assertTrue((inbox / "Hulk 002.1 (2020).cbr").exists())
+
+        result = {i.file.name: i.result for i in import_manual(self.history, self.base, inbox, apply=True)}
+        self.assertEqual({k: v for k, v in result.items()}, {k: v for k, v in names.items() if v})
+        moved = self.base / "Amazing Spider-Man" / "Amazing Spider-Man #012 (2025).cbz"
+        self.assertTrue(moved.is_file())
+        self.assertEqual(self.history.status_of(manual[0]["article_url"]), STATUS_DOWNLOADED)
+        self.assertTrue((self.base / "Hulk" / "Hulk #002.1.cbr").is_file())
+        self.assertEqual(self.history.status_of(manual[4]["article_url"]), STATUS_MANUAL)
+        self.assertEqual(self.history.status_of(manual[5]["article_url"]), STATUS_DOWNLOADED)
+        self.assertTrue((inbox / "X-Men 001.cbz").exists())
+
+    def test_manual_import_does_not_overwrite_or_merge_duplicates(self):
+        from history import STATUS_MANUAL
+        from library import INBOX_DIR_NAME, import_manual
+
+        item = self._issue("hercules-6", "Hercules #6")
+        self.history.record(item["article_url"], item["title"], STATUS_MANUAL)
+        inbox = self.library / INBOX_DIR_NAME
+        inbox.mkdir()
+        (inbox / "Hercules 006.cbz").write_bytes(b"new")
+        (inbox / "Hercules 06.cbr").write_bytes(b"new")
+        self.assertEqual({i.result for i in import_manual(self.history, self.base, inbox, apply=True)}, {"duplicate"})
+
+        (inbox / "Hercules 06.cbr").unlink()
+        occupied = self.base / "Hercules" / "Hercules #006.cbz"
+        occupied.parent.mkdir()
+        occupied.write_bytes(b"old")
+        self.assertEqual([i.result for i in import_manual(self.history, self.base, inbox, apply=True)], ["conflict"])
+        self.assertEqual(occupied.read_bytes(), b"old")
+        self.assertTrue((inbox / "Hercules 006.cbz").exists())
+
+    def test_prune_keeps_empty_inbox(self):
+        from library import INBOX_DIR_NAME, prune_empty_dirs
+
+        (self.base / INBOX_DIR_NAME).mkdir()
+        (self.base / "Vazia").mkdir()
+        prune_empty_dirs(self.base)
+        self.assertTrue((self.base / INBOX_DIR_NAME).exists())
+        self.assertFalse((self.base / "Vazia").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

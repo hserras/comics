@@ -1,10 +1,16 @@
 """Destinos na biblioteca: onde cada edição fica, e deteção de ficheiros que já existem."""
+import re
+import shutil
+import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 
 from comicinfo import build_comicinfo, can_tag, tag_existing
 from downloader import COMIC_EXTENSIONS
 from history import STATUS_DOWNLOADED, History, issue_key
-from titles import plan_names
+from titles import ParsedTitle, parse_title, plan_names
+
+INBOX_DIR_NAME = "_Entrada"  # pasta, dentro da biblioteca, onde se largam os downloads manuais
 
 
 def resolve_dir(base_dir: Path, folder: str) -> Path:
@@ -121,6 +127,8 @@ def prune_empty_dirs(base_dir: Path) -> list[Path]:
     if not base_dir.is_dir():
         return removed
     for folder in sorted((p for p in base_dir.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+        if folder.name == INBOX_DIR_NAME:
+            continue
         try:
             folder.rmdir()  # falha se tiver conteúdo, incluindo .part de downloads em curso
             removed.append(folder)
@@ -151,4 +159,116 @@ def tag_library(history: History, apply: bool) -> list[tuple[str, str]]:
             tag_existing(path, xml)
         results.append(("tag", row["rel_path"]))
     return results
+
+
+@dataclass
+class ManualImport:
+    """Um ficheiro da pasta de entrada e o que lhe acontece ao importar."""
+
+    file: Path
+    result: str  # 'move', 'no_match', 'ambiguous', 'duplicate', 'conflict' ou 'moved'
+    title: str = ""
+    target: Path | None = None
+    key: str = ""
+
+def _tokens(text: str) -> list[str]:
+    """Palavras em minúsculas, sem acentos nem pontuação; números sem zeros à esquerda."""
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return [str(int(t)) if t.isdigit() else t for t in re.findall(r"[a-z0-9]+", text.casefold())]
+
+
+_FILE_YEAR_RE = re.compile(r"\(\s*((?:19|20)\d{2})\s*\)")
+
+
+def _file_matches(stem: str, parsed: ParsedTitle) -> bool:
+    """O nome do ficheiro começa pela série, seguida do número (e do ano, se ambos o tiverem)."""
+    series = _tokens(parsed.series)
+    tokens = _tokens(stem)
+    if tokens[:1] == ["the"] and series[:1] != ["the"]:
+        tokens = tokens[1:]
+    if tokens[: len(series)] != series:
+        return False
+
+    number = _tokens(parsed.number)
+    if tokens[len(series) : len(series) + len(number)] != number:
+        return False
+
+    # Não confundir 12.1 com 12
+    if "." not in parsed.number and re.search(rf"(?<!\d)0*{number[0]}\.\d", stem):
+        return False
+
+    year = _FILE_YEAR_RE.search(stem)
+    return not (parsed.year and year and year.group(1) != parsed.year)
+
+
+def plan_manual_import(history: History, base_dir: Path, inbox: Path) -> list[ManualImport]:
+    """
+    Associa cada ficheiro de comic da pasta de entrada a uma edição marcada como 'manual' no
+    histórico, pelo nome. Só se move quando a correspondência é única e o destino está livre.
+    """
+    if not inbox.is_dir():
+        return []
+
+    manual = []
+    for row in history.manual_rows():
+        parsed = parse_title(row["title"])
+        if parsed is not None:
+            manual.append((row, parsed))
+
+    items: list[ManualImport] = []
+    matches: dict[str, list[ManualImport]] = {}
+    files = sorted(
+        (f for f in inbox.rglob("*") if f.is_file() and not f.name.startswith(".") and f.suffix.lower() in COMIC_EXTENSIONS),
+        key=lambda f: f.as_posix().casefold(),
+    )
+    for file in files:
+        candidates = [row for row, parsed in manual if _file_matches(file.stem, parsed)]
+        if not candidates:
+            item = ManualImport(file, "no_match")
+        elif len(candidates) > 1:
+            item = ManualImport(file, "ambiguous", title=" / ".join(r["title"] for r in candidates))
+        else:
+            row = candidates[0]
+            target_dir, stem = plan_destination(base_dir, row["title"])
+            item = ManualImport(
+                file, "move", title=row["title"], key=row["key"],
+                target=target_dir / f"{stem}{file.suffix.lower()}",
+            )
+            if find_existing(target_dir, stem) is not None:
+                item.result = "conflict"
+            matches.setdefault(row["key"], []).append(item)
+        items.append(item)
+
+    for group in matches.values():
+        if len(group) > 1:
+            for item in group:
+                item.result = "duplicate"
+    return items
+
+
+def import_manual(history: History, base_dir: Path, inbox: Path, apply: bool) -> list[ManualImport]:
+    """Move os ficheiros reconhecidos para a pasta certa e regista-os como descarregados."""
+    items = plan_manual_import(history, base_dir, inbox)
+    if not apply:
+        return items
+
+    rows = {row["key"]: row for row in history.manual_rows()}
+    for item in items:
+        if item.result != "move" or item.target is None:
+            continue
+        row = rows[item.key]
+        item.target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(item.file), str(item.target))
+        xml = build_comicinfo(row["title"], row["article_url"])
+        if xml is not None:
+            try:
+                tag_existing(item.target, xml)
+            except OSError:
+                pass  # sem metadados, mas o ficheiro está no sítio certo
+        history.record(
+            row["article_url"], row["title"], STATUS_DOWNLOADED, pack_title=row["pack_title"],
+            file_path=item.target, note="importado manualmente",
+        )
+        item.result = "moved"
+    return items
 

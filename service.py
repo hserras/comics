@@ -9,7 +9,15 @@ from comicinfo import build_comicinfo
 from config import HISTORY_DB, LIBRARY_DIR, MARVEL_DIR_NAME, check_library_ready
 from downloader import download_single_issue, is_aria2c_available
 from history import STATUS_DOWNLOADED, STATUS_FAILED, STATUS_MANUAL, History
-from library import adopt_existing_files, existing_file_for, plan_destination, prune_empty_dirs
+from library import (
+    INBOX_DIR_NAME,
+    ManualImport,
+    adopt_existing_files,
+    existing_file_for,
+    import_manual,
+    plan_destination,
+    prune_empty_dirs,
+)
 from scraper import (
     DEFAULT_TAG_PATH,
     extract_marvel_issues,
@@ -78,6 +86,18 @@ class ComicService:
     def pack_states(self, pack_titles: Iterable[str]) -> dict[str, str]:
         """Packs já abertos com edições descarregadas: 'complete' ou 'partial'."""
         return self.history.pack_states(pack_titles)
+
+    @property
+    def inbox_dir(self) -> Path:
+        return self.history.library_dir / INBOX_DIR_NAME
+
+    def manual_import(self, apply: bool = False) -> list[ManualImport]:
+        """Reconhece os downloads manuais largados na pasta de entrada e, com apply, arruma-os."""
+        ready, _ = check_library_ready(self.history.library_dir)
+        if not ready:
+            return []
+        self.inbox_dir.mkdir(exist_ok=True)
+        return import_manual(self.history, self.base_dir, self.inbox_dir, apply)
 
     @staticmethod
     def select_issues(

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Importar downloads manuais</h1>
+<p class="dim">
+  Larga os ficheiros descarregados à mão na pasta <strong>{{ inbox }}</strong>, dentro da biblioteca.
+  A app reconhece pelo nome as edições marcadas como «manual», move cada ficheiro para a pasta
+  certa com o nome certo e regista-o como descarregado.
+</p>
+
+{% if rows %}
+<table>
+  <thead><tr><th>Ficheiro</th><th>Resultado</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td>{{ r.name }}</td>
+      <td class="{{ r.css }}">{{ r.text }}{% if r.detail %} <span class="dim">{{ r.detail }}</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if rows|selectattr('movable')|list %}
+<form method="post" action="{{ url_for('manual_apply') }}">
+  <button>Importar {{ rows|selectattr('movable')|list|length }} ficheiro(s)</button>
+</form>
+{% endif %}
+{% else %}
+<p class="dim">A pasta de entrada está vazia.</p>
+{% endif %}
+{% endblock %}
