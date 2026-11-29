@@ -57,6 +57,18 @@ class ServiceTests(unittest.TestCase):
         files[1].unlink()
         self.assertEqual(self.service.pack_states(["Pack"]), {})
 
+    def test_manual_pending_lists_manual_issues_with_host_link(self):
+        a, b = issue("a", "Hulk #2"), issue("b", "Thor #5")
+        self.history.record(a["article_url"], a["title"], STATUS_MANUAL, "Pack B", note="https://host.example/f/abc")
+        self.history.record(b["article_url"], b["title"], STATUS_MANUAL, "Pack A", note=b["article_url"])
+        done = issue("c", "Storm #1")
+        self.history.record(done["article_url"], done["title"], STATUS_FAILED, "Pack A", note="erro")
+
+        pending = self.service.manual_pending()
+        self.assertEqual([p["title"] for p in pending], ["Thor #5", "Hulk #2"])
+        self.assertEqual(pending[0]["host_url"], "")
+        self.assertEqual(pending[1]["host_url"], "https://host.example/f/abc")
+
     def test_successful_download_is_recorded(self):
         item = issue("a", "Spider-Man #1 (2020)")
 

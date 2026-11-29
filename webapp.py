@@ -281,6 +281,14 @@ def create_app(
             flash(f"Erro ao extrair {message}", "bad")
         return redirect(url_for("unpack_page"))
 
+    @app.route("/manual/pending")
+    def manual_pending():
+        groups: dict[str, list[dict]] = {}
+        for item in service.manual_pending():
+            groups.setdefault(item["pack"] or "Sem pack", []).append(item)
+        total = sum(len(items) for items in groups.values())
+        return render_template("manual_pending.html", groups=groups, total=total)
+
     @app.route("/manual")
     def manual():
         rows = [_manual_row(item) for item in service.manual_import(apply=False)]

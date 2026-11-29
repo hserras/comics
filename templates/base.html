@@ -12,6 +12,7 @@
     <a class="brand" href="{{ url_for('index') }}">GetComics Marvel</a>
     {% if logged_in %}
     <a href="{{ url_for('queue_page') }}">Fila</a>
+    <a href="{{ url_for('manual_pending') }}">Downloads manuais</a>
     <a href="{{ url_for('manual') }}">Importar manuais</a>
     <a href="{{ url_for('unpack_page') }}">Descompactar packs</a>
     <div id="summary" hx-get="{{ url_for('queue_summary') }}" hx-trigger="load, every 2s"></div>

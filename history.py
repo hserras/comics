@@ -230,7 +230,8 @@ class History:
         """Edições à espera de download manual."""
         with self._connect() as conn:
             return conn.execute(
-                "SELECT key, article_url, title, pack_title FROM issues WHERE status = ?",
+                "SELECT key, article_url, title, pack_title, note FROM issues WHERE status = ? "
+                "ORDER BY COALESCE(pack_title, ''), title",
                 (STATUS_MANUAL,),
             ).fetchall()
 

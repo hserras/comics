@@ -43,6 +43,14 @@ class FakeService:
 
     inbox_dir = Path("/library/_Entrada")
 
+    def manual_pending(self):
+        return [
+            {"title": "Hulk #2", "pack": "Pack A", "article_url": "https://getcomics.org/marvel/hulk-2/",
+             "host_url": "https://host.example/f/abc"},
+            {"title": "Thor #5", "pack": "Pack A", "article_url": "https://getcomics.org/marvel/thor-5/", "host_url": ""},
+            {"title": "Solo #1", "pack": "", "article_url": "https://getcomics.org/marvel/solo-1/", "host_url": ""},
+        ]
+
     def unpack_packs(self, apply=False):
         self.unpack_applied = self.unpack_applied or apply
         entries = [
@@ -153,6 +161,17 @@ class WebAppTests(unittest.TestCase):
         with mock.patch.object(self.service, "load_pack", side_effect=RuntimeError("falhou")):
             client.post("/enqueue-packs", data={"p": "0", "url_0": "https://getcomics.org/marvel/other-pack/", "title_0": "Pack Z"})
         self.assertIn("Não consegui ler: Pack Z", client.get("/").data.decode())
+
+    def test_manual_pending_page_lists_issues_by_pack_with_links(self):
+        client = self.make()
+        page = client.get("/manual/pending").data.decode()
+        self.assertIn("Por descarregar: <strong>3</strong>", page)
+        self.assertIn("Pack A", page)
+        self.assertIn("Sem pack", page)
+        self.assertIn("Hulk #2", page)
+        self.assertIn('href="https://host.example/f/abc"', page)
+        self.assertEqual(page.count(">download<"), 1)
+        self.assertIn('href="/manual/pending"', page)
 
     def test_pack_url_must_be_getcomics(self):
         client = self.make()

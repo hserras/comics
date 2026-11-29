@@ -99,6 +99,19 @@ class ComicService:
             return []
         return unpack_packs(self.history, self.base_dir, apply)
 
+    def manual_pending(self) -> list[dict]:
+        """Edições que têm de ser descarregadas à mão, com o link do artigo e o do host (se houver)."""
+        pending = []
+        for row in self.history.manual_rows():
+            note = row["note"] or ""
+            pending.append({
+                "title": row["title"],
+                "pack": row["pack_title"] or "",
+                "article_url": row["article_url"],
+                "host_url": note if note.startswith("http") and note != row["article_url"] else "",
+            })
+        return pending
+
     def manual_import(self, apply: bool = False) -> list[ManualImport]:
         """Reconhece os downloads manuais largados na pasta de entrada e, com apply, arruma-os."""
         ready, _ = check_library_ready(self.history.library_dir)

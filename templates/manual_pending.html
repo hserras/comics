@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Downloads manuais</h1>
+<p class="dim">
+  Edições que a app não conseguiu descarregar sozinha (por exemplo, hosts externos). Descarrega-as
+  à mão, larga os ficheiros na pasta de entrada e usa <a href="{{ url_for('manual') }}">Importar manuais</a>.
+</p>
+
+{% if total %}
+<p>Por descarregar: <strong>{{ total }}</strong></p>
+  {% for pack, items in groups.items() %}
+  <h2>{{ pack }} <span class="dim">({{ items|length }})</span></h2>
+  <table>
+    <thead><tr><th>Edição</th><th>Links</th></tr></thead>
+    <tbody>
+    {% for i in items %}
+      <tr>
+        <td>{{ i.title }}</td>
+        <td>
+          <a href="{{ i.article_url }}" target="_blank" rel="noopener noreferrer">artigo</a>
+          {% if i.host_url %} · <a href="{{ i.host_url }}" target="_blank" rel="noopener noreferrer">download</a>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endfor %}
+{% else %}
+<p class="dim">Não há edições por descarregar manualmente.</p>
+{% endif %}
+{% endblock %}
