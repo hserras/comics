@@ -130,18 +130,8 @@ def create_app(
             error = f"Erro ao carregar a página {page}: {exc}"
         return render_template("packs.html", packs=packs, page=page, error=error)
 
-    @app.route("/pack")
-    def pack():
-        url = request.args.get("url", "")
-        title = request.args.get("title", "") or url
-        if not _is_getcomics_url(url):
-            abort(400)
-        try:
-            issues = load_pack(url, title)
-        except Exception as exc:
-            flash(f"Erro ao ler o artigo: {exc}", "bad")
-            return redirect(url_for("index"))
-
+    def pack_rows(url: str, title: str):
+        issues = load_pack(url, title)
         statuses = service.issue_statuses(title, issues)
         in_queue = queue.states()
         rows = []
@@ -149,11 +139,36 @@ def create_app(
             state = in_queue.get(issue_key(issue["article_url"])) or statuses.get(issue["article_url"])
             text, css = STATUS_LABELS.get(state, ("-", ""))
             rows.append({"n": n, "title": issue["title"], "status": text, "css": css})
-
         done = sum(1 for s in statuses.values() if s == STATUS_DOWNLOADED)
+        return rows, done
+
+    @app.route("/pack")
+    def pack():
+        url = request.args.get("url", "")
+        title = request.args.get("title", "") or url
+        if not _is_getcomics_url(url):
+            abort(400)
+        try:
+            rows, done = pack_rows(url, title)
+        except Exception as exc:
+            flash(f"Erro ao ler o artigo: {exc}", "bad")
+            return redirect(url_for("index"))
         return render_template(
             "pack.html", url=url, title=title, rows=rows, done=done, base_dir=service.base_dir
         )
+
+    @app.route("/pack/status")
+    def pack_status():
+        url = request.args.get("url", "")
+        title = request.args.get("title", "") or url
+        if not _is_getcomics_url(url):
+            abort(400)
+        try:
+            rows, done = pack_rows(url, title)
+        except Exception as exc:
+            flash(f"Erro ao ler o artigo: {exc}", "bad")
+            return Response(status=200, headers={"HX-Redirect": url_for("index")})
+        return render_template("_pack_status.html", rows=rows, done=done)
 
     @app.post("/enqueue")
     def enqueue():

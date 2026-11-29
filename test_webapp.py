@@ -2,9 +2,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from bs4 import BeautifulSoup
+
 import webapp
 from jobs import DownloadQueue
-from service import ComicService
+from service import ComicService, DownloadEvent, DownloadResult
 from webapp import create_app
 
 PACK_URL = "https://getcomics.org/marvel/some-pack/"
@@ -58,6 +60,7 @@ class WebAppTests(unittest.TestCase):
     def test_pack_url_must_be_getcomics(self):
         client = self.make()
         self.assertEqual(client.get("/pack", query_string={"url": "http://evil.example/x"}).status_code, 400)
+        self.assertEqual(client.get("/pack/status", query_string={"url": "http://evil.example/x"}).status_code, 400)
         self.assertEqual(self.enqueue(client, mode="all").status_code, 302)
         self.assertEqual(
             client.post("/enqueue", data={"url": "http://169.254.169.254/", "mode": "all"}).status_code, 400
@@ -95,6 +98,67 @@ class WebAppTests(unittest.TestCase):
         page = client.get("/pack", query_string={"url": PACK_URL, "title": "Pack A"}).data.decode()
         self.assertEqual(page.count("na fila"), 1)
 
+    def test_pack_polling_updates_states_and_count_without_touching_the_form(self):
+        client = self.make()
+        query = {"url": PACK_URL, "title": "Pack A"}
+        page = BeautifulSoup(client.get("/pack", query_string=query).data, "html.parser")
+        poller = page.find(attrs={"hx-swap": "none"})
+        self.assertIsNotNone(poller)
+        self.assertEqual(poller["hx-trigger"], "every 2s")
+
+        def poll():
+            response = client.get(poller["hx-get"], headers={"HX-Request": "true"})
+            self.assertEqual(response.status_code, 200)
+            fragment = BeautifulSoup(response.data, "html.parser")
+            self.assertIsNone(fragment.find("form"))
+            self.assertIsNone(fragment.find("input"))
+            for element in fragment.find_all(attrs={"hx-swap-oob": "true"}):
+                self.assertIsNotNone(page.find(id=element["id"]))
+            return fragment
+
+        self.enqueue(client, mode="all")
+        self.assertEqual(poll().get_text().count("na fila"), 3)
+
+        def download(pack_title, issues, on_event, should_stop):
+            for index, issue in enumerate(issues, 1):
+                on_event(DownloadEvent("started", issue, index, len(issues)))
+                fragment = poll()
+                self.assertIn("a descarregar", fragment.find(id=f"issue-status-{index - 1}").text)
+                self.assertEqual(fragment.find(id="pack-count").text, f"{index - 1}/3")
+                self.service.statuses[issue["article_url"]] = "downloaded"
+                on_event(DownloadEvent("saved", issue, index, len(issues)))
+            return DownloadResult(succeeded=3, total=3)
+
+        with mock.patch.object(self.service, "download", side_effect=download, create=True):
+            self.queue.run_next(block=False)
+        self.assertEqual(self.queue.snapshot()["finished"][0].error, "")
+        final = poll()
+        self.assertEqual(final.find(id="pack-count").text, "3/3")
+        self.assertEqual(final.get_text().count("descarregada"), 3)
+        self.assertEqual(self.service.loaded, [PACK_URL])
+
+    def test_pack_polling_shows_history_states_after_cancellation(self):
+        client = self.make()
+        self.service.statuses = {
+            issue["article_url"]: state for issue, state in zip(ISSUES, ["failed", "manual", "missing"])
+        }
+        self.enqueue(client, mode="all")
+        self.queue.cancel(self.queue.snapshot()["pending"][0].id)
+
+        response = client.get("/pack/status", query_string={"url": PACK_URL, "title": "Pack A"})
+        fragment = BeautifulSoup(response.data, "html.parser")
+        self.assertIn("falhou", fragment.find(id="issue-status-0").text)
+        self.assertEqual(fragment.find(id="issue-status-1").text, "manual")
+        self.assertIn("ficheiro em falta", fragment.find(id="issue-status-2").text)
+        self.assertEqual(fragment.find(id="pack-count").text, "0/3")
+
+    def test_pack_polling_load_error_redirects_instead_of_swapping_a_page(self):
+        client = self.make()
+        with mock.patch.object(self.service, "load_pack", side_effect=RuntimeError("indisponível")):
+            response = client.get("/pack/status", query_string={"url": PACK_URL})
+        self.assertEqual(response.headers["HX-Redirect"], "/")
+        self.assertIn("Erro ao ler o artigo: indisponível", client.get("/").data.decode())
+
     def test_cancel_job(self):
         client = self.make()
         self.enqueue(client, mode="all")
@@ -111,6 +175,8 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(client.post("/enqueue", data={"url": PACK_URL, "mode": "all"}).status_code, 302)
         self.assertEqual(self.pending_titles(), [])
         htmx = client.get("/queue/summary", headers={"HX-Request": "true"})
+        self.assertEqual((htmx.status_code, htmx.headers["HX-Redirect"]), (401, "/login"))
+        htmx = client.get("/pack/status", query_string={"url": PACK_URL}, headers={"HX-Request": "true"})
         self.assertEqual((htmx.status_code, htmx.headers["HX-Redirect"]), (401, "/login"))
         client.get("/static/style.css").close()
         self.assertEqual(client.get("/login").status_code, 200)

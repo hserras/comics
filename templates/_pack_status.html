@@ -1,0 +1,4 @@
+<strong id="pack-count" hx-swap-oob="true">{{ done }}/{{ rows|length }}</strong>
+{% for r in rows %}
+<span id="issue-status-{{ r.n }}" class="{{ r.css }}" hx-swap-oob="true">{{ r.status }}</span>
+{% endfor %}

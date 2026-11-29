@@ -3,7 +3,8 @@
 {% block content %}
 <p><a href="{{ url_for('index') }}">← Packs</a></p>
 <h1>{{ title }}</h1>
-<p class="dim">Descarregadas: <strong>{{ done }}/{{ rows|length }}</strong> · Destino: {{ base_dir }} (uma subpasta por série)</p>
+<p class="dim">Descarregadas: <strong id="pack-count">{{ done }}/{{ rows|length }}</strong> · Destino: {{ base_dir }} (uma subpasta por série)</p>
+<div hx-get="{{ url_for('pack_status', url=url, title=title) }}" hx-trigger="every 2s" hx-swap="none"></div>
 
 <form method="post" action="{{ url_for('enqueue') }}">
   <input type="hidden" name="url" value="{{ url }}">
@@ -27,7 +28,7 @@
         <td><input type="checkbox" name="i" value="{{ r.n }}"></td>
         <td class="dim">{{ r.n + 1 }}</td>
         <td>{{ r.title }}</td>
-        <td class="{{ r.css }}">{{ r.status }}</td>
+        <td><span id="issue-status-{{ r.n }}" class="{{ r.css }}">{{ r.status }}</span></td>
       </tr>
     {% endfor %}
     </tbody>
