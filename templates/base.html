@@ -10,9 +10,11 @@
 <body>
   <header>
     <a class="brand" href="{{ url_for('index') }}">GetComics Marvel</a>
+    {% if logged_in %}
     <a href="{{ url_for('queue_page') }}">Fila</a>
     <div id="summary" hx-get="{{ url_for('queue_summary') }}" hx-trigger="load, every 2s"></div>
-    {% if session.get('auth') %}
+    {% endif %}
+    {% if auth_required and logged_in %}
     <form method="post" action="{{ url_for('logout') }}"><button class="link">Sair</button></form>
     {% endif %}
   </header>

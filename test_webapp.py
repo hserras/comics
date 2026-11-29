@@ -106,6 +106,8 @@ class WebAppTests(unittest.TestCase):
         client = self.make(password="segredo")
 
         self.assertEqual(client.get("/").headers["Location"], "/login")
+        # a página de login não pode ter pedidos automáticos, senão recarrega em ciclo
+        self.assertNotIn(b"hx-get", client.get("/login").data)
         self.assertEqual(client.post("/enqueue", data={"url": PACK_URL, "mode": "all"}).status_code, 302)
         self.assertEqual(self.pending_titles(), [])
         htmx = client.get("/queue/summary", headers={"HX-Request": "true"})

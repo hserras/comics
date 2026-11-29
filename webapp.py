@@ -85,6 +85,13 @@ def create_app(
         pack_cache[url] = (time.monotonic(), issues)
         return issues
 
+    @app.context_processor
+    def auth_state():
+        return {
+            "auth_required": password is not None,
+            "logged_in": password is None or bool(session.get("auth")),
+        }
+
     @app.before_request
     def require_login():
         if password is None or request.endpoint in ("login", "static"):
