@@ -119,6 +119,39 @@ class WebAppTests(unittest.TestCase):
         self.assertTrue(self.service.unpack_applied)
         self.assertIn("1 comic(s) extraído(s)", client.get("/unpack").data.decode())
 
+    def test_enqueue_checked_packs_only_queues_what_is_missing(self):
+        client = self.make()
+        page = BeautifulSoup(client.get("/").data, "html.parser")
+        self.assertIsNotNone(page.find("input", attrs={"name": "p", "value": "0"}))
+        self.assertIsNotNone(page.find("input", attrs={"aria-label": "Marcar todos os packs"}))
+        form = {"page": "1", "p": "0", "url_0": PACK_URL, "title_0": "Pack A"}
+
+        self.service.statuses = {ISSUES[0]["article_url"]: "downloaded"}
+        response = client.post("/enqueue-packs", data=form)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.pending_titles(), [["Series #2", "Series #3"]])
+        self.assertIn("1 pack(s) em fila, com 2 edição(ões)", client.get("/queue").data.decode())
+
+        # já em fila: não duplica
+        client.post("/enqueue-packs", data=form)
+        self.assertEqual(self.pending_titles(), [["Series #2", "Series #3"]])
+
+    def test_enqueue_checked_packs_reports_complete_missing_and_invalid(self):
+        client = self.make()
+        self.service.statuses = {i["article_url"]: "downloaded" for i in ISSUES}
+        client.post("/enqueue-packs", data={"p": "0", "url_0": PACK_URL, "title_0": "Pack A"})
+        self.assertEqual(self.pending_titles(), [])
+        self.assertIn("1 já estavam completos", client.get("/").data.decode())
+
+        client.post("/enqueue-packs", data={"p": "0", "url_0": "http://evil.example/x", "title_0": "X"})
+        self.assertEqual(self.pending_titles(), [])
+        client.post("/enqueue-packs", data={"page": "1"})
+        self.assertIn("Marca pelo menos um pack", client.get("/").data.decode())
+
+        with mock.patch.object(self.service, "load_pack", side_effect=RuntimeError("falhou")):
+            client.post("/enqueue-packs", data={"p": "0", "url_0": "https://getcomics.org/marvel/other-pack/", "title_0": "Pack Z"})
+        self.assertIn("Não consegui ler: Pack Z", client.get("/").data.decode())
+
     def test_pack_url_must_be_getcomics(self):
         client = self.make()
         self.assertEqual(client.get("/pack", query_string={"url": "http://evil.example/x"}).status_code, 400)

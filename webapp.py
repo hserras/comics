@@ -294,6 +294,47 @@ def create_app(
             flash("Nenhum ficheiro foi importado.", "warn")
         return redirect(url_for("manual"))
 
+    @app.post("/enqueue-packs")
+    def enqueue_packs():
+        page = max(1, request.form.get("page", 1, type=int))
+        selected = sorted({int(v) for v in request.form.getlist("p") if v.isdigit()})
+        if not selected:
+            flash("Marca pelo menos um pack.", "warn")
+            return redirect(url_for("index", page=page))
+
+        queued = edicoes = complete = 0
+        errors: list[str] = []
+        for n in selected:
+            url = request.form.get(f"url_{n}", "")
+            title = request.form.get(f"title_{n}", "") or url
+            if not _is_getcomics_url(url):
+                continue
+            try:
+                issues = load_pack(url, title)
+            except Exception:
+                errors.append(title)
+                continue
+            statuses = service.issue_statuses(title, issues)
+            chosen = service.select_issues(issues, statuses, "pending")
+            if not chosen:
+                complete += 1
+                continue
+            result = queue.enqueue(title, chosen)
+            if result.job is not None:
+                queued += 1
+                edicoes += len(chosen) - result.skipped
+
+        parts = []
+        if queued:
+            parts.append(f"{queued} pack(s) em fila, com {edicoes} edição(ões) por descarregar")
+        if complete:
+            parts.append(f"{complete} já estavam completos")
+        if errors:
+            parts.append(f"não consegui ler: {', '.join(errors)}")
+        message = "; ".join(parts)
+        flash(f"{message[0].upper()}{message[1:]}." if parts else "Nada para descarregar.", "ok" if queued and not errors else "warn")
+        return redirect(url_for("queue_page" if queued else "index", **({} if queued else {"page": page})))
+
     @app.route("/queue")
     def queue_page():
         return render_template("queue.html", **queue.snapshot())

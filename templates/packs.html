@@ -5,17 +5,35 @@
 {% if error %}<p class="flash bad">{{ error }}</p>{% endif %}
 
 {% if packs %}
+<form method="post" action="{{ url_for('enqueue_packs') }}">
+  <input type="hidden" name="page" value="{{ page }}">
+  <div class="actions">
+    <button>Descarregar o que falta dos packs marcados</button>
+    <span class="dim">Pode demorar alguns segundos: a app lê cada pack no site antes de o pôr na fila.</span>
+  </div>
 <table>
-  <thead><tr><th>Artigo / Pack</th><th>Info</th></tr></thead>
+  <thead>
+    <tr>
+      <th><input type="checkbox" aria-label="Marcar todos os packs"
+                 onclick="document.querySelectorAll('input[name=p]').forEach(c => c.checked = this.checked)"></th>
+      <th>Artigo / Pack</th><th>Info</th>
+    </tr>
+  </thead>
   <tbody>
   {% for p in packs %}
     <tr>
+      <td>
+        <input type="checkbox" name="p" value="{{ loop.index0 }}" aria-label="Marcar {{ p.title }}">
+        <input type="hidden" name="url_{{ loop.index0 }}" value="{{ p.url }}">
+        <input type="hidden" name="title_{{ loop.index0 }}" value="{{ p.title }}">
+      </td>
       <td>{% set state = pack_states.get(p.title) %}{% if state == 'complete' %}<span class="ok" title="Todas as edições descarregadas">✓</span> {% elif state == 'partial' %}<span class="warn" title="Faltam edições por descarregar">!</span> {% endif %}<a href="{{ url_for('pack', url=p.url, title=p.title) }}">{{ p.title }}</a></td>
       <td class="dim">{{ p.meta or '-' }}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+</form>
 {% endif %}
 
 <nav class="pager">
