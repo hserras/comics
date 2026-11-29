@@ -75,9 +75,9 @@ class ComicService:
         adopt_existing_files(self.history, self.base_dir, issues, statuses, pack_title)
         return statuses
 
-    def completed_packs(self, pack_titles: Iterable[str]) -> set[str]:
-        """Packs já abertos cujas edições estão todas descarregadas."""
-        return self.history.completed_packs(pack_titles)
+    def pack_states(self, pack_titles: Iterable[str]) -> dict[str, str]:
+        """Packs já abertos com edições descarregadas: 'complete' ou 'partial'."""
+        return self.history.pack_states(pack_titles)
 
     @staticmethod
     def select_issues(

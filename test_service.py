@@ -37,11 +37,11 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(select(issues, statuses, "all"), issues)
         self.assertEqual(select(issues, statuses, [2, 0]), [issues[2], issues[0]])
 
-    def test_pack_is_completed_only_when_all_known_issues_are_on_disk(self):
+    def test_pack_state_is_partial_until_all_known_issues_are_on_disk(self):
         items = [issue("a", "A #1"), issue("b", "B #2")]
-        self.assertEqual(self.service.completed_packs(["Pack"]), set())
+        self.assertEqual(self.service.pack_states(["Pack"]), {})
         self.service.issue_statuses("Pack", items)
-        self.assertEqual(self.service.completed_packs(["Pack"]), set())
+        self.assertEqual(self.service.pack_states(["Pack"]), {})
 
         files = []
         for item in items:
@@ -49,11 +49,13 @@ class ServiceTests(unittest.TestCase):
             path.write_bytes(b"x")
             files.append(path)
             self.history.record(item["article_url"], item["title"], STATUS_DOWNLOADED, "Pack", path)
-            expected = {"Pack"} if item is items[-1] else set()
-            self.assertEqual(self.service.completed_packs(["Pack", "Other"]), expected)
+            expected = "complete" if item is items[-1] else "partial"
+            self.assertEqual(self.service.pack_states(["Pack", "Other"]), {"Pack": expected})
 
         files[0].unlink()
-        self.assertEqual(self.service.completed_packs(["Pack"]), set())
+        self.assertEqual(self.service.pack_states(["Pack"]), {"Pack": "partial"})
+        files[1].unlink()
+        self.assertEqual(self.service.pack_states(["Pack"]), {})
 
     def test_successful_download_is_recorded(self):
         item = issue("a", "Spider-Man #1 (2020)")

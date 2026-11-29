@@ -129,9 +129,12 @@ class History:
                 [(pack_title, key) for key in keys],
             )
 
-    def completed_packs(self, pack_titles: Iterable[str]) -> set[str]:
-        """Packs conhecidos cujas edições estão todas descarregadas (e presentes no disco)."""
-        completed: set[str] = set()
+    def pack_states(self, pack_titles: Iterable[str]) -> dict[str, str]:
+        """
+        Packs conhecidos com pelo menos uma edição descarregada (e presente no disco):
+        'complete' se estão todas, 'partial' se faltam algumas.
+        """
+        states: dict[str, str] = {}
         with self._connect() as conn:
             for title in pack_titles:
                 rows = conn.execute(
@@ -142,9 +145,10 @@ class History:
                     """,
                     (title,),
                 ).fetchall()
-                if rows and all(r["status"] is not None and self._effective_status(r) == STATUS_DOWNLOADED for r in rows):
-                    completed.add(title)
-        return completed
+                done = sum(1 for r in rows if r["status"] is not None and self._effective_status(r) == STATUS_DOWNLOADED)
+                if done:
+                    states[title] = "complete" if done == len(rows) else "partial"
+        return states
 
     def record(
         self,
