@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Descompactar packs</h1>
+<p class="dim">
+  Packs descarregados como um único <strong>.zip</strong> com vários comics lá dentro (ficam em
+  «_Por classificar»). A app lê o nome de cada comic, extrai-o para <code>&lt;Série&gt;/&lt;Série&gt; #NNN (Ano)</code>
+  e grava o <code>ComicInfo.xml</code> nos .cbz. Os zips não são alterados nem apagados; depois de
+  extraídos, podes apagá-los sem a app os dar como em falta.
+</p>
+
+{% if items %}
+  {% for item in items %}
+  <h2>{{ item.title }}</h2>
+  <table>
+    <thead><tr><th>Ficheiro no zip</th><th>Resultado</th></tr></thead>
+    <tbody>
+    {% for r in item.rows %}
+      <tr>
+        <td>{{ r.name }}</td>
+        <td class="{{ r.css }}">{{ r.text }}{% if r.detail %} <span class="dim">{{ r.detail }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endfor %}
+  {% set total = items|sum(attribute='movable') %}
+  {% if total %}
+  <form method="post" action="{{ url_for('unpack_apply') }}">
+    <button>Extrair {{ total }} comic(s)</button>
+  </form>
+  {% endif %}
+{% else %}
+<p class="dim">Não há packs em .zip por descompactar.</p>
+{% endif %}
+{% endblock %}

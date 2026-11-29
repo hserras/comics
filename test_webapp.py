@@ -8,6 +8,7 @@ import webapp
 from jobs import DownloadQueue
 from library import ManualImport
 from service import ComicService, DownloadEvent, DownloadResult
+from unpack import UnpackEntry, UnpackItem
 from webapp import create_app
 
 PACK_URL = "https://getcomics.org/marvel/some-pack/"
@@ -26,6 +27,7 @@ class FakeService:
         self.statuses = {}
         self.pack_state = None
         self.manual_applied = False
+        self.unpack_applied = False
     def list_packs(self, page):
         return [{"title": "Pack A", "url": PACK_URL, "meta": "3 edições"}]
 
@@ -40,6 +42,15 @@ class FakeService:
         return {t: self.pack_state for t in titles if self.pack_state}
 
     inbox_dir = Path("/library/_Entrada")
+
+    def unpack_packs(self, apply=False):
+        self.unpack_applied = self.unpack_applied or apply
+        entries = [
+            UnpackEntry("Pack/Ant-Man 001 (2015).cbr", "moved" if apply else "move", "Ant-Man #001 (2015)",
+                        Path("Ant-Man/Ant-Man #001 (2015).cbr")),
+            UnpackEntry("Pack/Capa especial.cbr", "no_match"),
+        ]
+        return [UnpackItem("k", "2015.01.14 Marvel NOW", Path("x.zip"), entries)]
 
     def manual_import(self, apply=False):
         self.manual_applied = self.manual_applied or apply
@@ -95,6 +106,18 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(self.service.manual_applied)
         self.assertIn("1 ficheiro(s) importado(s)", client.get("/manual").data.decode())
+
+    def test_unpack_page_previews_then_extracts_on_post(self):
+        client = self.make()
+        page = client.get("/unpack").data.decode()
+        self.assertIn("2015.01.14 Marvel NOW", page)
+        self.assertIn("Ant-Man/Ant-Man #001 (2015).cbr", page)
+        self.assertIn("Extrair 1 comic(s)", page)
+        self.assertFalse(self.service.unpack_applied)
+
+        self.assertEqual(client.post("/unpack").status_code, 302)
+        self.assertTrue(self.service.unpack_applied)
+        self.assertIn("1 comic(s) extraído(s)", client.get("/unpack").data.decode())
 
     def test_pack_url_must_be_getcomics(self):
         client = self.make()

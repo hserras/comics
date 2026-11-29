@@ -17,6 +17,7 @@ STATUS_DOWNLOADED = "downloaded"
 STATUS_FAILED = "failed"
 STATUS_MANUAL = "manual"
 STATUS_MISSING = "missing"  # estava descarregada, mas o ficheiro desapareceu do disco
+EXTRACTED_NOTE = "extraído para a biblioteca"  # zip de pack já aberto; pode ser apagado sem voltar a 'missing'
 
 GETCOMICS_DOMAINS = ("getcomics.org", "getcomics.info")
 
@@ -87,7 +88,7 @@ class History:
     def _effective_status(self, row: sqlite3.Row) -> str:
         if row["status"] == STATUS_DOWNLOADED:
             path = self._abs_path(row["rel_path"])
-            if path is None or not path.is_file():
+            if (path is None or not path.is_file()) and row["note"] != EXTRACTED_NOTE:
                 return STATUS_MISSING
         return row["status"]
 
@@ -95,7 +96,7 @@ class History:
         """Estado atual da edição, ou None se nunca foi tentada."""
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT status, rel_path FROM issues WHERE key = ?", (issue_key(article_url),)
+                "SELECT status, rel_path, note FROM issues WHERE key = ?", (issue_key(article_url),)
             ).fetchone()
         return self._effective_status(row) if row else None
 
@@ -105,7 +106,7 @@ class History:
         with self._connect() as conn:
             for url in article_urls:
                 row = conn.execute(
-                    "SELECT status, rel_path FROM issues WHERE key = ?", (issue_key(url),)
+                    "SELECT status, rel_path, note FROM issues WHERE key = ?", (issue_key(url),)
                 ).fetchone()
                 if row:
                     result[url] = self._effective_status(row)
@@ -139,7 +140,7 @@ class History:
             for title in pack_titles:
                 rows = conn.execute(
                     """
-                    SELECT i.status, i.rel_path
+                    SELECT i.status, i.rel_path, i.note
                     FROM pack_issues p LEFT JOIN issues i ON i.key = p.key
                     WHERE p.pack_title = ?
                     """,
@@ -206,6 +207,25 @@ class History:
             ).fetchone()
         return row["key"] if row else None
 
+    def zip_rows(self) -> list[sqlite3.Row]:
+        """Edições descarregadas como .zip e ainda por descompactar (packs com vários comics)."""
+        with self._connect() as conn:
+            return conn.execute(
+                """
+                SELECT key, article_url, title, pack_title, rel_path FROM issues
+                WHERE status = ? AND rel_path LIKE '%.zip' AND COALESCE(note, '') != ?
+                ORDER BY title
+                """,
+                (STATUS_DOWNLOADED, EXTRACTED_NOTE),
+            ).fetchall()
+
+    def mark_extracted(self, key: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE issues SET note = ?, updated_at = ? WHERE key = ?",
+                (EXTRACTED_NOTE, datetime.now(timezone.utc).isoformat(timespec="seconds"), key),
+            )
+
     def manual_rows(self) -> list[sqlite3.Row]:
         """Edições à espera de download manual."""
         with self._connect() as conn:
@@ -240,7 +260,8 @@ class History:
         checked = missing = 0
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT key, rel_path FROM issues WHERE status = ?", (STATUS_DOWNLOADED,)
+                "SELECT key, rel_path FROM issues WHERE status = ? AND COALESCE(note, '') != ?",
+                (STATUS_DOWNLOADED, EXTRACTED_NOTE),
             ).fetchall()
             for row in rows:
                 checked += 1

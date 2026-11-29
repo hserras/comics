@@ -18,6 +18,7 @@ from library import (
     plan_destination,
     prune_empty_dirs,
 )
+from unpack import UnpackItem, unpack_packs
 from scraper import (
     DEFAULT_TAG_PATH,
     extract_marvel_issues,
@@ -90,6 +91,13 @@ class ComicService:
     @property
     def inbox_dir(self) -> Path:
         return self.history.library_dir / INBOX_DIR_NAME
+
+    def unpack_packs(self, apply: bool = False) -> list[UnpackItem]:
+        """Packs descarregados como um único .zip: com apply, extrai e arruma os comics lá dentro."""
+        ready, _ = check_library_ready(self.history.library_dir)
+        if not ready:
+            return []
+        return unpack_packs(self.history, self.base_dir, apply)
 
     def manual_import(self, apply: bool = False) -> list[ManualImport]:
         """Reconhece os downloads manuais largados na pasta de entrada e, com apply, arruma-os."""

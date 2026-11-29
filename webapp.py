@@ -3,7 +3,7 @@ import hmac
 import os
 import secrets
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 from flask import (
@@ -53,6 +53,16 @@ MANUAL_RESULTS = {
     "conflict": ("já existe um ficheiro no destino", "bad"),
 }
 
+# resultado ao descompactar um pack -> (texto, classe CSS)
+UNPACK_RESULTS = {
+    "move": ("vai para", "ok"),
+    "moved": ("extraído para", "ok"),
+    "no_match": ("nome não reconhecido, fica no zip", "warn"),
+    "duplicate": ("outro ficheiro vai para o mesmo destino", "warn"),
+    "conflict": ("já existe na biblioteca", "dim"),
+    "error": ("erro ao extrair", "bad"),
+}
+
 
 def _manual_row(item) -> dict:
     text, css = MANUAL_RESULTS[item.result]
@@ -67,6 +77,16 @@ def _manual_row(item) -> dict:
         "detail": detail,
         "movable": item.result == "move",
     }
+
+
+def _unpack_view(item) -> dict:
+    rows = []
+    for entry in item.entries:
+        text, css = UNPACK_RESULTS[entry.result]
+        detail = f"{entry.target.parent.name}/{entry.target.name}" if entry.target else ""
+        rows.append({"name": PurePosixPath(entry.name).name, "text": text, "css": css, "detail": detail})
+    movable = sum(1 for e in item.entries if e.result == "move")
+    return {"title": item.title, "rows": rows, "movable": movable}
 
 
 def _is_getcomics_url(url: str) -> bool:
@@ -235,6 +255,25 @@ def create_app(
             else:
                 flash(f"{added} edição(ões) adicionada(s){note}. O download começa já.", "ok")
         return redirect(url_for("pack", url=url, title=title))
+
+    @app.route("/unpack")
+    def unpack_page():
+        items = service.unpack_packs(apply=False)
+        return render_template("unpack.html", items=[_unpack_view(item) for item in items])
+
+    @app.post("/unpack")
+    def unpack_apply():
+        items = service.unpack_packs(apply=True)
+        moved = sum(1 for item in items for e in item.entries if e.result == "moved")
+        left = sum(1 for item in items for e in item.entries if e.result in ("no_match", "duplicate", "error"))
+        if not items:
+            flash("Não há packs em .zip por descompactar.", "warn")
+        elif moved:
+            note = f" {left} ficheiro(s) ficaram por arrumar." if left else ""
+            flash(f"{moved} comic(s) extraído(s) e arrumado(s).{note}", "ok" if not left else "warn")
+        else:
+            flash("Nenhum comic foi extraído.", "warn")
+        return redirect(url_for("unpack_page"))
 
     @app.route("/manual")
     def manual():
