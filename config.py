@@ -1,8 +1,10 @@
 """
 Configuração central. Tudo o que muda entre o PC e a NAS vem de variáveis de ambiente:
 
-  LIBRARY_DIR  pasta onde ficam os comics (na NAS: a partilha montada, ex.: /comics)
-  DATA_DIR     pasta da base de dados do histórico (fora da partilha de rede)
+  LIBRARY_DIR      pasta onde ficam os comics (na NAS: a partilha montada, ex.: /comics)
+  DATA_DIR         pasta da base de dados do histórico (fora da partilha de rede)
+  MARVEL_DIR_NAME  subpasta da biblioteca com as séries (por omissão "Marvel"; "." grava
+                   diretamente em LIBRARY_DIR)
 """
 import os
 from pathlib import Path
@@ -16,7 +18,7 @@ LIBRARY_DIR = Path(_library_env).expanduser() if _library_env else BASE_DIR / "D
 DATA_DIR = Path(_data_env).expanduser() if _data_env else BASE_DIR / "data"
 HISTORY_DB = DATA_DIR / "history.db"
 
-MARVEL_DIR_NAME = "Marvel"
+MARVEL_DIR_NAME = os.environ.get("MARVEL_DIR_NAME", "").strip() or "Marvel"
 
 # Só a pasta por omissão é criada automaticamente. Uma LIBRARY_DIR definida pelo utilizador
 # tem de existir: se a NAS estiver desligada ou o volume Docker não estiver montado, criar a

@@ -1,0 +1,26 @@
+services:
+  comics:
+    image: ghcr.io/hserras/comics:latest
+    pull_policy: always
+    container_name: comics-downloader
+    restart: unless-stopped
+    # Utilizador com permissão de escrita nas duas pastas abaixo.
+    # Se os downloads falharem por permissões, põe "0:0" (corre como root).
+    user: "1000:1000"
+    ports:
+      - "8080:8080"
+    environment:
+      # ALTERA esta palavra-passe antes de fazer Deploy
+      WEB_PASSWORD: "altera-esta-palavra-passe"
+      MARVEL_DIR_NAME: "."  # as pastas das séries ficam diretamente em /comics
+      TZ: Europe/Lisbon
+    volumes:
+      # Biblioteca: a pasta partilhada onde ficam os comics (tem de existir)
+      - "/volume1/Geral/Marvel Comics:/comics"
+      # Histórico e chave das sessões: fora da partilha, para não ser tratado como banda desenhada
+      - /volume1/docker/comics-downloader/data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/login')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

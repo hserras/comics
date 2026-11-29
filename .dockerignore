@@ -1,0 +1,10 @@
+.git
+.gitignore
+.dockerignore
+.env
+__pycache__/
+*.pyc
+Downloads/
+data/
+fixtures/
+test_*.py
