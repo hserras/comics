@@ -130,12 +130,14 @@ class History:
                 [(pack_title, key) for key in keys],
             )
 
-    def pack_states(self, pack_titles: Iterable[str]) -> dict[str, str]:
+    def pack_states(self, pack_titles: Iterable[str]) -> dict[str, dict]:
         """
-        Packs conhecidos com pelo menos uma edição descarregada (e presente no disco):
-        'complete' se estão todas, 'partial' se faltam algumas.
+        Packs já abertos (só esses têm as edições guardadas), como
+        {'state': 'complete' | 'partial' | 'none', 'manual': bool}:
+        todas as edições descarregadas (e no disco), só algumas, ou nenhuma; 'manual' indica que
+        alguma edição exige download manual.
         """
-        states: dict[str, str] = {}
+        states: dict[str, dict] = {}
         with self._connect() as conn:
             for title in pack_titles:
                 rows = conn.execute(
@@ -146,9 +148,11 @@ class History:
                     """,
                     (title,),
                 ).fetchall()
+                if not rows:
+                    continue
                 done = sum(1 for r in rows if r["status"] is not None and self._effective_status(r) == STATUS_DOWNLOADED)
-                if done:
-                    states[title] = "complete" if done == len(rows) else "partial"
+                state = "complete" if done == len(rows) else "partial" if done else "none"
+                states[title] = {"state": state, "manual": any(r["status"] == STATUS_MANUAL for r in rows)}
         return states
 
     def record(

@@ -77,6 +77,16 @@ def _extract_filename_from_response(response: requests.Response, fallback_title:
     return f"{sanitize_filename(fallback_title)}.cbz"
 
 
+def pixeldrain_api_url(url: str) -> str | None:
+    """Link direto (API pública) de uma página de ficheiro do Pixeldrain (pixeldrain.com/u/<id>)."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host != "pixeldrain.com" and not host.endswith(".pixeldrain.com"):
+        return None
+    match = re.fullmatch(r"/u/([A-Za-z0-9]+)/?", parsed.path)
+    return f"https://pixeldrain.com/api/file/{match.group(1)}" if match else None
+
+
 def _looks_like_html(path: Path) -> bool:
     with open(path, "rb") as f:
         head = f.read(256).lstrip().lower()
@@ -185,6 +195,14 @@ def download_single_issue(
             break
 
         assert resp is not None
+
+        # O link do botão do Pixeldrain acaba numa página HTML; o ficheiro está na API pública
+        api_url = pixeldrain_api_url(resp.url)
+        if api_url and "text/html" in resp.headers.get("content-type", "").lower():
+            resp.close()
+            resp = sess.get(api_url, headers=HEADERS, stream=True, allow_redirects=True, timeout=timeout)
+            resp.raise_for_status()
+
         with resp:
             content_type = resp.headers.get("content-type", "").lower()
 

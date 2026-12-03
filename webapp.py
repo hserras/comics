@@ -89,6 +89,30 @@ def _unpack_view(item) -> dict:
     return {"title": item.title, "rows": rows, "movable": movable}
 
 
+# filtros da página inicial: chave -> texto
+PACK_FILTERS = {
+    "": "Todos",
+    "complete": "Completos",
+    "partial": "Parciais",
+    "none": "Nada transferido",
+    "manual": "Com downloads manuais",
+}
+
+
+def _pack_matches(filtro: str, info: dict | None) -> bool:
+    """Packs ainda não abertos não têm registo e contam como «nada transferido»."""
+    state = info["state"] if info else "none"
+    if filtro == "complete":
+        return state == "complete"
+    if filtro == "partial":
+        return state == "partial"
+    if filtro == "none":
+        return state == "none"
+    if filtro == "manual":
+        return bool(info and info["manual"])
+    return True
+
+
 def _is_getcomics_url(url: str) -> bool:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
@@ -166,7 +190,10 @@ def create_app(
     @app.route("/")
     def index():
         page = max(1, request.args.get("page", 1, type=int))
-        packs, error, pack_states = [], None, {}
+        filtro = request.args.get("filtro", "")
+        if filtro not in PACK_FILTERS:
+            filtro = ""
+        packs, error, notice, pack_states = [], None, None, {}
         try:
             packs = service.list_packs(page)
             if not packs:
@@ -175,7 +202,18 @@ def create_app(
                 pack_states = service.pack_states([p["title"] for p in packs])
         except Exception as exc:
             error = f"Erro ao carregar a página {page}: {exc}"
-        return render_template("packs.html", packs=packs, page=page, error=error, pack_states=pack_states)
+
+        filters = [
+            (key, label, sum(1 for p in packs if _pack_matches(key, pack_states.get(p["title"]))))
+            for key, label in PACK_FILTERS.items()
+        ]
+        shown = [p for p in packs if _pack_matches(filtro, pack_states.get(p["title"]))]
+        if packs and not shown:
+            notice = "Nenhum pack desta página corresponde ao filtro."
+        return render_template(
+            "packs.html", packs=shown, page=page, error=error, notice=notice, pack_states=pack_states,
+            filtro=filtro, filters=filters,
+        )
 
     def pack_rows(url: str, title: str):
         issues = load_pack(url, title)

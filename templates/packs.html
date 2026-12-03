@@ -4,6 +4,16 @@
 
 {% if error %}<p class="flash bad">{{ error }}</p>{% endif %}
 
+{% if filters and not error %}
+<nav class="filters" aria-label="Filtrar packs">
+  {% for key, label, count in filters %}
+    <a href="{{ url_for('index', page=page, filtro=key or None) }}"{% if key == filtro %} class="active" aria-current="true"{% endif %}>{{ label }} ({{ count }})</a>
+  {% endfor %}
+  <span class="dim">✓ completo · ! parcial · ✋ downloads manuais. Só packs já abertos têm símbolo; o filtro aplica-se aos packs desta página.</span>
+</nav>
+{% endif %}
+{% if notice %}<p class="flash warn">{{ notice }}</p>{% endif %}
+
 {% if packs %}
 <form method="post" action="{{ url_for('enqueue_packs') }}">
   <input type="hidden" name="page" value="{{ page }}">
@@ -27,7 +37,7 @@
         <input type="hidden" name="url_{{ loop.index0 }}" value="{{ p.url }}">
         <input type="hidden" name="title_{{ loop.index0 }}" value="{{ p.title }}">
       </td>
-      <td>{% set state = pack_states.get(p.title) %}{% if state == 'complete' %}<span class="ok" title="Todas as edições descarregadas">✓</span> {% elif state == 'partial' %}<span class="warn" title="Faltam edições por descarregar">!</span> {% endif %}<a href="{{ url_for('pack', url=p.url, title=p.title) }}">{{ p.title }}</a></td>
+      <td>{% set info = pack_states.get(p.title) %}{% if info and info.state == 'complete' %}<span class="ok" title="Todas as edições descarregadas">✓</span> {% elif info and info.state == 'partial' %}<span class="warn" title="Faltam edições por descarregar">!</span> {% endif %}{% if info and info.manual %}<span class="info" title="Há edições para descarregar manualmente">✋</span> {% endif %}<a href="{{ url_for('pack', url=p.url, title=p.title) }}">{{ p.title }}</a></td>
       <td class="dim">{{ p.meta or '-' }}</td>
     </tr>
   {% endfor %}
@@ -37,9 +47,10 @@
 {% endif %}
 
 <nav class="pager">
-  {% if page > 1 %}<a href="{{ url_for('index', page=page - 1) }}">← Anterior</a>{% endif %}
-  <a href="{{ url_for('index', page=page + 1) }}">Seguinte →</a>
+  {% if page > 1 %}<a href="{{ url_for('index', page=page - 1, filtro=filtro or None) }}">← Anterior</a>{% endif %}
+  <a href="{{ url_for('index', page=page + 1, filtro=filtro or None) }}">Seguinte →</a>
   <form method="get" class="inline">
+    {% if filtro %}<input type="hidden" name="filtro" value="{{ filtro }}">{% endif %}
     <input type="number" name="page" min="1" value="{{ page }}" aria-label="Página">
     <button>Ir</button>
   </form>

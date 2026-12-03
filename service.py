@@ -1,7 +1,10 @@
 """Lógica de negócio da aplicação, sem terminal: usada pelo CLI e, mais tarde, pela UI web."""
+import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Literal
+from urllib.parse import urlparse
 
 import requests
 
@@ -54,6 +57,27 @@ class DownloadResult:
 EventCallback = Callable[[DownloadEvent], None]
 
 
+def _manual_links(note: str, article_url: str) -> list[dict]:
+    """
+    Links de download guardados numa edição manual: [{'label', 'url'}], pela ordem de preferência.
+    As notas novas são JSON; as antigas guardavam só um URL (por vezes seguido de um erro).
+    """
+    if note.startswith("["):
+        try:
+            return [
+                {"label": str(item["label"]), "url": str(item["url"])}
+                for item in json.loads(note)
+                if str(item.get("url", "")).startswith("http")
+            ]
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return []
+    match = re.match(r"https?://\S+", note)
+    if match and match.group(0) != article_url:
+        url = match.group(0)
+        return [{"label": (urlparse(url).hostname or "link").removeprefix("www."), "url": url}]
+    return []
+
+
 class ComicService:
     def __init__(
         self,
@@ -84,8 +108,8 @@ class ComicService:
         adopt_existing_files(self.history, self.base_dir, issues, statuses, pack_title)
         return statuses
 
-    def pack_states(self, pack_titles: Iterable[str]) -> dict[str, str]:
-        """Packs já abertos com edições descarregadas: 'complete' ou 'partial'."""
+    def pack_states(self, pack_titles: Iterable[str]) -> dict[str, dict]:
+        """Packs já abertos: estado ('complete', 'partial' ou 'none') e se têm downloads manuais."""
         return self.history.pack_states(pack_titles)
 
     @property
@@ -100,17 +124,16 @@ class ComicService:
         return unpack_packs(self.history, self.base_dir, apply)
 
     def manual_pending(self) -> list[dict]:
-        """Edições que têm de ser descarregadas à mão, com o link do artigo e o do host (se houver)."""
-        pending = []
-        for row in self.history.manual_rows():
-            note = row["note"] or ""
-            pending.append({
+        """Edições que têm de ser descarregadas à mão, com o link do artigo e os de download."""
+        return [
+            {
                 "title": row["title"],
                 "pack": row["pack_title"] or "",
                 "article_url": row["article_url"],
-                "host_url": note if note.startswith("http") and note != row["article_url"] else "",
-            })
-        return pending
+                "links": _manual_links(row["note"] or "", row["article_url"]),
+            }
+            for row in self.history.manual_rows()
+        ]
 
     def manual_import(self, apply: bool = False) -> list[ManualImport]:
         """Reconhece os downloads manuais largados na pasta de entrada e, com apply, arruma-os."""
@@ -197,7 +220,6 @@ class ComicService:
         def on_progress(done: int, size: int | None) -> None:
             emit(DownloadEvent("progress", issue, idx, total, bytes_done=done, bytes_total=size))
 
-        fallback_url = candidates[0]["url"]
         for cand in candidates:
             target_dir, target_stem = plan_destination(self.base_dir, title)
             # Em downloads forçados substitui o ficheiro desta edição em vez de duplicar
@@ -221,11 +243,13 @@ class ComicService:
                 )
                 emit(DownloadEvent("saved", issue, idx, total, detail=outcome, label=cand["label"]))
                 return True
-            fallback_url = outcome
 
-        result.manual_links.append((title, fallback_url))
+        # O link manual é o preferido (DOWNLOAD NOW, que num browser funciona), não o do último host tentado
+        preferred = candidates[0]["url"]
+        result.manual_links.append((title, preferred))
         self.history.record(
-            article_url, title, STATUS_MANUAL, pack_title=pack_title, note=fallback_url
+            article_url, title, STATUS_MANUAL, pack_title=pack_title,
+            note=json.dumps([{"label": c["label"], "url": c["url"]} for c in candidates]),
         )
-        emit(DownloadEvent("manual", issue, idx, total, detail=fallback_url))
+        emit(DownloadEvent("manual", issue, idx, total, detail=preferred))
         return False

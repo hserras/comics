@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -41,7 +42,7 @@ class ServiceTests(unittest.TestCase):
         items = [issue("a", "A #1"), issue("b", "B #2")]
         self.assertEqual(self.service.pack_states(["Pack"]), {})
         self.service.issue_statuses("Pack", items)
-        self.assertEqual(self.service.pack_states(["Pack"]), {})
+        self.assertEqual(self.service.pack_states(["Pack"]), {"Pack": {"state": "none", "manual": False}})
 
         files = []
         for item in items:
@@ -50,24 +51,47 @@ class ServiceTests(unittest.TestCase):
             files.append(path)
             self.history.record(item["article_url"], item["title"], STATUS_DOWNLOADED, "Pack", path)
             expected = "complete" if item is items[-1] else "partial"
-            self.assertEqual(self.service.pack_states(["Pack", "Other"]), {"Pack": expected})
+            self.assertEqual(
+                self.service.pack_states(["Pack", "Other"]), {"Pack": {"state": expected, "manual": False}}
+            )
 
         files[0].unlink()
-        self.assertEqual(self.service.pack_states(["Pack"]), {"Pack": "partial"})
+        self.assertEqual(self.service.pack_states(["Pack"]), {"Pack": {"state": "partial", "manual": False}})
         files[1].unlink()
-        self.assertEqual(self.service.pack_states(["Pack"]), {})
+        self.assertEqual(self.service.pack_states(["Pack"]), {"Pack": {"state": "none", "manual": False}})
 
-    def test_manual_pending_lists_manual_issues_with_host_link(self):
-        a, b = issue("a", "Hulk #2"), issue("b", "Thor #5")
-        self.history.record(a["article_url"], a["title"], STATUS_MANUAL, "Pack B", note="https://host.example/f/abc")
+    def test_pack_state_flags_manual_downloads(self):
+        items = [issue("a", "A #1"), issue("b", "B #2")]
+        self.service.issue_statuses("Pack", items)
+        self.history.record(items[0]["article_url"], items[0]["title"], STATUS_MANUAL, "Pack")
+        self.assertEqual(self.service.pack_states(["Pack"]), {"Pack": {"state": "none", "manual": True}})
+
+        path = self.base / "B.cbz"
+        path.write_bytes(b"x")
+        self.history.record(items[1]["article_url"], items[1]["title"], STATUS_DOWNLOADED, "Pack", path)
+        self.assertEqual(self.service.pack_states(["Pack"]), {"Pack": {"state": "partial", "manual": True}})
+
+    def test_manual_pending_lists_links_in_preference_order_and_reads_old_notes(self):
+        a, b, c = issue("a", "Hulk #2"), issue("b", "Thor #5"), issue("c", "Storm #1")
+        new_note = json.dumps([
+            {"label": "DOWNLOAD NOW", "url": "https://getcomics.org/dls/x"},
+            {"label": "TERABOX", "url": "https://1024terabox.com/s/y"},
+        ])
+        self.history.record(a["article_url"], a["title"], STATUS_MANUAL, "Pack B", note=new_note)
         self.history.record(b["article_url"], b["title"], STATUS_MANUAL, "Pack A", note=b["article_url"])
-        done = issue("c", "Storm #1")
+        self.history.record(c["article_url"], c["title"], STATUS_MANUAL, "Pack A",
+                            note="https://1024terabox.com/s/z (erro qualquer)")
+        done = issue("d", "Vision #1")
         self.history.record(done["article_url"], done["title"], STATUS_FAILED, "Pack A", note="erro")
 
-        pending = self.service.manual_pending()
-        self.assertEqual([p["title"] for p in pending], ["Thor #5", "Hulk #2"])
-        self.assertEqual(pending[0]["host_url"], "")
-        self.assertEqual(pending[1]["host_url"], "https://host.example/f/abc")
+        pending = {p["title"]: p for p in self.service.manual_pending()}
+        self.assertEqual(sorted(pending), ["Hulk #2", "Storm #1", "Thor #5"])
+        self.assertEqual(
+            [(l["label"], l["url"]) for l in pending["Hulk #2"]["links"]],
+            [("DOWNLOAD NOW", "https://getcomics.org/dls/x"), ("TERABOX", "https://1024terabox.com/s/y")],
+        )
+        self.assertEqual(pending["Thor #5"]["links"], [])
+        self.assertEqual(pending["Storm #1"]["links"], [{"label": "1024terabox.com", "url": "https://1024terabox.com/s/z"}])
 
     def test_successful_download_is_recorded(self):
         item = issue("a", "Spider-Man #1 (2020)")
@@ -99,9 +123,13 @@ class ServiceTests(unittest.TestCase):
             result = self._download([item])
 
         self.assertEqual(result.succeeded, 0)
-        self.assertEqual(result.manual_links, [(item["title"], "http://host/2")])
+        # o link manual é o preferido (o primeiro), não o do último host tentado
+        self.assertEqual(result.manual_links, [(item["title"], "http://x/1")])
+        self.assertEqual(self.events[-1].detail, "http://x/1")
         self.assertEqual(self._kinds(), ["started", "manual"])
         self.assertEqual(self.history.statuses([item["article_url"]])[item["article_url"]], STATUS_MANUAL)
+        links = self.service.manual_pending()[0]["links"]
+        self.assertEqual([(l["label"], l["url"]) for l in links], [("A", "http://x/1"), ("B", "http://x/2")])
 
     def test_page_read_error_is_recorded_and_does_not_stop_the_run(self):
         bad, empty = issue("a", "A #1"), issue("b", "B #2")

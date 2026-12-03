@@ -18,7 +18,7 @@
         <td>{{ i.title }}</td>
         <td>
           <a href="{{ i.article_url }}" target="_blank" rel="noopener noreferrer">artigo</a>
-          {% if i.host_url %} · <a href="{{ i.host_url }}" target="_blank" rel="noopener noreferrer">download</a>{% endif %}
+          {% for l in i.links %} · <a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.label|lower }}</a>{% endfor %}
         </td>
       </tr>
     {% endfor %}

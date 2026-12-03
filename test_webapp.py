@@ -25,11 +25,15 @@ class FakeService:
     def __init__(self):
         self.loaded = []
         self.statuses = {}
-        self.pack_state = None
+        self.pack_infos = {}
         self.manual_applied = False
         self.unpack_applied = False
+
     def list_packs(self, page):
-        return [{"title": "Pack A", "url": PACK_URL, "meta": "3 edições"}]
+        return [
+            {"title": "Pack A", "url": PACK_URL, "meta": "3 edições"},
+            {"title": "Pack B", "url": "https://getcomics.org/marvel/pack-b/", "meta": "5 edições"},
+        ]
 
     def load_pack(self, pack):
         self.loaded.append(pack["url"])
@@ -39,16 +43,17 @@ class FakeService:
         return self.statuses
 
     def pack_states(self, titles):
-        return {t: self.pack_state for t in titles if self.pack_state}
+        return {t: self.pack_infos[t] for t in titles if t in self.pack_infos}
 
     inbox_dir = Path("/library/_Entrada")
 
     def manual_pending(self):
         return [
             {"title": "Hulk #2", "pack": "Pack A", "article_url": "https://getcomics.org/marvel/hulk-2/",
-             "host_url": "https://host.example/f/abc"},
-            {"title": "Thor #5", "pack": "Pack A", "article_url": "https://getcomics.org/marvel/thor-5/", "host_url": ""},
-            {"title": "Solo #1", "pack": "", "article_url": "https://getcomics.org/marvel/solo-1/", "host_url": ""},
+             "links": [{"label": "DOWNLOAD NOW", "url": "https://getcomics.org/dls/x"},
+                       {"label": "TERABOX", "url": "https://1024terabox.com/s/y"}]},
+            {"title": "Thor #5", "pack": "Pack A", "article_url": "https://getcomics.org/marvel/thor-5/", "links": []},
+            {"title": "Solo #1", "pack": "", "article_url": "https://getcomics.org/marvel/solo-1/", "links": []},
         ]
 
     def unpack_packs(self, apply=False):
@@ -90,17 +95,45 @@ class WebAppTests(unittest.TestCase):
         self.assertIn(b"Series #1", client.get("/pack", query_string={"url": PACK_URL, "title": "Pack A"}).data)
         self.assertEqual(client.get("/queue").status_code, 200)
 
-    def test_index_marks_complete_and_partial_packs(self):
+    def symbols(self, client, query=None):
+        soup = BeautifulSoup(client.get("/", query_string=query or {}).data, "html.parser")
+        return {a.text: [s.text for s in a.parent.find_all("span")] for a in soup.select("tbody td a[href^='/pack']")}
+
+    def test_index_shows_symbols_for_complete_partial_and_manual_packs(self):
         client = self.make()
-        page = client.get("/").data.decode()
-        self.assertNotIn("✓", page)
-        self.assertNotIn("Faltam edições", page)
-        self.service.pack_state = "complete"
-        self.assertIn("✓", client.get("/").data.decode())
-        self.service.pack_state = "partial"
-        page = client.get("/").data.decode()
-        self.assertIn("Faltam edições", page)
-        self.assertNotIn("✓", page)
+        self.assertEqual(self.symbols(client), {"Pack A": [], "Pack B": []})
+        self.service.pack_infos = {
+            "Pack A": {"state": "complete", "manual": False},
+            "Pack B": {"state": "partial", "manual": True},
+        }
+        self.assertEqual(self.symbols(client), {"Pack A": ["✓"], "Pack B": ["!", "✋"]})
+
+    def test_index_filters_packs_by_state_and_keeps_the_filter_when_paging(self):
+        client = self.make()
+        self.service.pack_infos = {
+            "Pack A": {"state": "complete", "manual": False},
+            "Pack B": {"state": "none", "manual": True},
+        }
+        shown = lambda filtro: sorted(self.symbols(client, {"filtro": filtro}))
+        self.assertEqual(shown("complete"), ["Pack A"])
+        self.assertEqual(shown("partial"), [])
+        self.assertEqual(shown("none"), ["Pack B"])
+        self.assertEqual(shown("manual"), ["Pack B"])
+        self.assertEqual(shown(""), ["Pack A", "Pack B"])
+        self.assertEqual(shown("inventado"), ["Pack A", "Pack B"])
+
+        page = client.get("/", query_string={"filtro": "manual"}).data.decode()
+        self.assertIn("Com downloads manuais (1)", page)
+        self.assertIn("Completos (1)", page)
+        self.assertIn("filtro=manual", page)
+        self.assertNotIn("Pack A</a>", page)
+
+        page = client.get("/", query_string={"filtro": "partial"}).data.decode()
+        self.assertIn("Nenhum pack desta página corresponde ao filtro.", page)
+
+    def test_unopened_packs_count_as_nothing_transferred(self):
+        client = self.make()
+        self.assertEqual(sorted(self.symbols(client, {"filtro": "none"})), ["Pack A", "Pack B"])
 
     def test_manual_import_page_previews_then_imports_on_post(self):
         client = self.make()
@@ -169,8 +202,9 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Pack A", page)
         self.assertIn("Sem pack", page)
         self.assertIn("Hulk #2", page)
-        self.assertIn('href="https://host.example/f/abc"', page)
-        self.assertEqual(page.count(">download<"), 1)
+        self.assertIn('href="https://getcomics.org/dls/x"', page)
+        self.assertEqual(page.count(">download now<"), 1)
+        self.assertLess(page.index(">download now<"), page.index(">terabox<"))
         self.assertIn('href="/manual/pending"', page)
 
     def test_pack_url_must_be_getcomics(self):
